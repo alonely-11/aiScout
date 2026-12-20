@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Twitter/X search via twitterapi.io.
-Requires TWITTER_API_KEY env var. Outputs JSON array to stdout.
+Twitter/X search.
+Requires BLIPBIRD_API_KEY or the legacy TWITTER_API_KEY. Outputs JSON array to stdout.
 
 Usage:
     python search_twitter.py "AI programming"
@@ -32,29 +32,31 @@ MIN_VIEWS = 500
 MIN_FOLLOWERS = 100
 
 
-def get_api_key():
-    key = os.environ.get("TWITTER_API_KEY")
-    if not key:
-        print("Error: TWITTER_API_KEY environment variable not set", file=sys.stderr)
-        print("Get a key from https://twitterapi.io", file=sys.stderr)
-        sys.exit(1)
-    return key
-
-
 def api_request(endpoint, params=None):
-    """Make authenticated request to twitterapi.io."""
-    url = f"{TWITTER_API_BASE}{endpoint}"
+    """Keep the selected key on its own host."""
+    key = os.environ.get("BLIPBIRD_API_KEY", "").strip()
+    base = "https://api.blipbird.com" if key else TWITTER_API_BASE
+    key = key or os.environ.get("TWITTER_API_KEY")
+    if not key:
+        sys.exit("Error: BLIPBIRD_API_KEY or TWITTER_API_KEY not set")
+    url = f"{base}{endpoint}"
     resp = requests.get(
         url,
         params=params or {},
         headers={
-            "X-API-Key": get_api_key(),
+            "X-API-Key": key,
             "Content-Type": "application/json",
         },
         timeout=30,
+        allow_redirects=False,
     )
     resp.raise_for_status()
-    return resp.json()
+    if resp.status_code != 200:
+        raise RuntimeError(f"Unexpected Twitter status: {resp.status_code}")
+    data = resp.json()
+    if data.get("status") == "error":
+        raise RuntimeError("Twitter API request failed")
+    return data
 
 
 def format_since_date(days_ago):
@@ -95,7 +97,7 @@ def quality_filter(tweets):
         if re.match(r"^@\w+\s", t.get("text", "").strip()):
             continue
 
-        author = t.get("author", {})
+        author = t.get("author") or {}
         factor = 0.5 if author.get("isBlueVerified") else 1.0
 
         if t.get("likeCount", 0) < MIN_LIKES * factor:
@@ -122,7 +124,7 @@ def quality_filter(tweets):
 
 def tweet_to_result(tweet):
     """Convert raw tweet to unified result format."""
-    author = tweet.get("author", {})
+    author = tweet.get("author") or {}
     return {
         "title": tweet.get("text", "")[:100],
         "content": tweet.get("text", ""),
@@ -206,14 +208,14 @@ def get_trends():
 def get_user_tweets(username):
     """Get a user's latest tweets."""
     data = api_request("/twitter/user/last_tweets", {"userName": username})
-    tweets = data.get("tweets", [])
+    tweets = (data.get("data") or {}).get("tweets", data.get("tweets", []))
     if not isinstance(tweets, list):
         return []
     return [tweet_to_result(t) for t in tweets]
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Twitter search via twitterapi.io")
+    parser = argparse.ArgumentParser(description="Twitter search")
     parser.add_argument("query", nargs="?", help="Search query")
     parser.add_argument("--limit", type=int, default=20, help="Max results (default: 20)")
     parser.add_argument("--trends", action="store_true", help="Get worldwide trending topics")
