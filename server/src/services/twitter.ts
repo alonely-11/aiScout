@@ -83,19 +83,22 @@ function buildAdvancedQuery(keyword: string, type: 'Top' | 'Latest'): string {
 // HTTP 请求
 // ============================================================
 async function makeTwitterRequest(endpoint: string, params: Record<string, string> = {}): Promise<any> {
-  const apiKey = process.env.TWITTER_API_KEY;
+  const key = process.env.BLIPBIRD_API_KEY?.trim();
+  const apiKey = key || process.env.TWITTER_API_KEY;
 
   if (!apiKey) {
     console.warn('Twitter API key not configured');
     return { tweets: [] };
   }
 
-  const url = new URL(`${TWITTER_API_BASE}${endpoint}`);
+  const url = new URL(endpoint, key ? 'https://api.blipbird.com' : TWITTER_API_BASE);
   Object.entries(params).forEach(([key, value]) => {
     url.searchParams.append(key, value);
   });
 
   const response = await fetch(url.toString(), {
+    redirect: 'error',
+    signal: AbortSignal.timeout(30000),
     headers: {
       'X-API-Key': apiKey,
       'Content-Type': 'application/json'
@@ -106,7 +109,9 @@ async function makeTwitterRequest(endpoint: string, params: Record<string, strin
     throw new Error(`Twitter API error: ${response.status} ${response.statusText}`);
   }
 
-  return response.json();
+  const data = await response.json();
+  if (data?.status === 'error') throw new Error('Twitter API request failed');
+  return data;
 }
 
 // ============================================================
@@ -124,15 +129,15 @@ async function fetchTweetPage(
   }) as TwitterSearchResponse;
 
   return {
-    tweets: data.tweets && Array.isArray(data.tweets) ? data.tweets : [],
+    tweets: Array.isArray(data.tweets) ? data.tweets.filter(t => t?.author && t.id && t.text) : [],
     nextCursor: data.has_next_page ? data.next_cursor : undefined
   };
 }
 
 // ============================================================
 // 主搜索函数
-//   Top: 拉取 2 页（≤40 条高质量热门推文）
-//   Latest: 拉取 1 页（≤20 条最新推文）
+//   Top: 最多拉取 2 页
+//   Latest: 拉取 1 页
 // ============================================================
 export async function searchTwitter(query: string): Promise<SearchResult[]> {
   try {
@@ -227,11 +232,12 @@ export async function getUserTweets(username: string): Promise<SearchResult[]> {
       userName: username
     });
 
-    if (!data.tweets || !Array.isArray(data.tweets)) {
+    const tweets = data.data?.tweets ?? data.tweets;
+    if (!Array.isArray(tweets)) {
       return [];
     }
 
-    return data.tweets.map((tweet: Tweet) => ({
+    return tweets.filter(t => t?.author && t.id && t.text).map((tweet: Tweet) => ({
       title: tweet.text.slice(0, 100),
       content: tweet.text,
       url: tweet.url,

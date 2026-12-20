@@ -22,7 +22,7 @@ pip install requests beautifulsoup4
 
 Set optional env vars for Twitter (other sources need no keys):
 ```bash
-export TWITTER_API_KEY=your_key   # optional, for Twitter search
+export BLIPBIRD_API_KEY=your_key   # optional paid X reads
 ```
 
 ## Core Workflow
@@ -48,7 +48,7 @@ python scripts/search_web.py "AI programming" --sources bing,hackernews,duckduck
 python scripts/search_china.py "AI编程" --sources sogou,bilibili,weibo
 ```
 
-**Twitter** (requires `TWITTER_API_KEY`):
+**Twitter** uses `BLIPBIRD_API_KEY` when set. The legacy `TWITTER_API_KEY` still points only to the discontinued TwitterAPI.io service. A keyword search uses up to two Top pages and one Latest page, billed before deduplication and local filtering. Trends and account lookups are billed separately.
 ```bash
 python scripts/search_twitter.py "AI programming"
 ```
@@ -97,7 +97,7 @@ Format output as structured report, sorted by importance. Use this template:
 |--------|---------|---------|--------|
 | `search_web.py` | Bing, Google, DuckDuckGo, HackerNews | None | JSON array of `{title, content, url, source, publishedAt?}` |
 | `search_china.py` | Sogou, Bilibili, Weibo | None | JSON array (same schema + engagement metrics) |
-| `search_twitter.py` | Twitter/X | `TWITTER_API_KEY` | JSON array (same schema + author info) |
+| `search_twitter.py` | Twitter/X | `BLIPBIRD_API_KEY` | JSON array (same schema + author info) |
 | `generate_report.py` | — | None | Reads JSON from stdin, outputs Markdown report |
 
 ### Common Options
